@@ -40,6 +40,7 @@ Both cover **every exported function in the package**.
 | 15 | Predictive values — `predictive_value()` |
 | 16 | Extending the package — `derivation()`, `derivation_step()` |
 | 17 | A complete analysis, start to finish |
+| 18 | Typeset output — `to_latex()`, `to_markdown()` |
 
 Both also carry a function reference table. The notebook adds **ten
 exercises** with worked answers, covering study design and measure choice, the
@@ -66,7 +67,7 @@ need to run it to see the derivations the package prints.
 
 ## For instructors
 
-The tutorial is built around two datasets:
+The tutorial is built around these examples:
 
 * A **fabricated foodborne outbreak** for the basic measures — small enough to
   hand-compute, with a common outcome so that the odds ratio and risk ratio
@@ -74,6 +75,8 @@ The tutorial is built around two datasets:
 * The **Whickham cohort** (Appleton, French & Vanderpump, 1996) for
   confounding, where the crude odds ratio of 0.68 reverses to 1.35 after age
   adjustment.
+* **Typeset output** in Part 18: the same derivations as LaTeX for problem
+  sets and exams, and automatically as mathematics in Quarto and R Markdown.
 * A **screening test** in Parts 15 and 16, where 90% sensitivity and 90%
   specificity produce a positive predictive value of 33% — and where the
   likelihood ratio stays put while the predictive value swings from under 1%

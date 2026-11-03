@@ -18,11 +18,11 @@
 
 # Setup -----------------------------------------------------------------------
 
-# This tutorial needs epibyhand 0.2.0 or later.
+# This tutorial needs epibyhand 0.3.0 or later.
 # install.packages() alone will not upgrade a version you already have, so
 # check first.
 
-needed <- "0.2.0"
+needed <- "0.3.0"
 
 if (!requireNamespace("epibyhand", quietly = TRUE) ||
     packageVersion("epibyhand") < needed) {
@@ -39,7 +39,7 @@ if (packageVersion("epibyhand") < needed) {
 library(epibyhand)
 packageVersion("epibyhand")
 
-# Everything the package exports. Sixteen functions; this script uses all of
+# Everything the package exports. Eighteen functions; this script uses all of
 # them.
 sort(getNamespaceExports("epibyhand"))
 
@@ -856,6 +856,11 @@ likelihood_ratio <- function(x, ..., which = c("positive", "negative")) {
           paste0("(1 - ", round(sens, 4), ") / ", round(spec, 4))
         },
         result = lr,
+        latex = if (which == "positive") {
+          "\\frac{\\text{Sens}}{1 - \\text{Spec}}"
+        } else {
+          "\\frac{1 - \\text{Sens}}{\\text{Spec}}"
+        },
         note = paste("Built only from sensitivity and specificity, so unlike",
                      "a predictive value this does not change with",
                      "prevalence."))
@@ -910,7 +915,8 @@ print(lr, verbose = 1)
 #      notes).
 #
 # That is the whole API. derivation_step() also takes a `table` argument for a
-# per-unit grid, which is how the Mantel-Haenszel weights are displayed.
+# per-unit grid, which is how the Mantel-Haenszel weights are displayed, and a
+# `latex` argument for the formula as mathematics, which section 18 uses.
 #
 # Because all display logic lives in one print method, you write arithmetic
 # and never write display code. You also did not write the verbosity handling,
@@ -962,6 +968,73 @@ cat("  change   :", round(100 * (mh$crude - estimate(mh)) / estimate(mh), 1),
 #      rather than taking your word for it.
 
 
+# 18. Typeset output ----------------------------------------------------------
+
+# Everything so far has printed to the console, where a fraction has to be
+# written a / (a + b). Version 0.3.0 can also produce each derivation as
+# TYPESET MATHEMATICS -- real fractions, square roots and subscripts -- which
+# is what you want on a problem set, an exam key, or a lecture slide.
+#
+# Nothing about the arithmetic changes. These are different views of the same
+# derivation object.
+
+# FOR LATEX DOCUMENTS
+# to_latex() returns the derivation as a LaTeX fragment. Paste it into any
+# LaTeX document whose preamble has \usepackage{amsmath} -- nothing else is
+# needed.
+
+d <- odds_ratio(picnic)
+cat(to_latex(d, verbose = 1))
+
+# Verbosity works exactly as it does in the console: 0 gives the result alone,
+# 1 the formulas, 2 the full worked solution with numbers substituted in.
+# That is the natural way to build a problem set from one call -- verbose = 1
+# for the question sheet, verbose = 2 for the answer key.
+#
+# standalone = TRUE wraps the fragment in a complete document, so it compiles
+# on its own.
+
+answer_key <- to_latex(mh_odds_ratio(whickham), standalone = TRUE)
+
+f <- tempfile(fileext = ".tex")
+writeLines(answer_key, f)
+f   # compile this with pdflatex for a one-page answer sheet
+
+# IN QUARTO AND R MARKDOWN
+# This is where the feature does the most work, and it needs no code at all.
+# When a derivation is the value of a code chunk in a .qmd or .Rmd document,
+# it is typeset automatically -- to HTML, PDF or Word. So an answer key is
+# just the questions: the worked solutions come from the same calls a student
+# would make. Try it: File > New File > R Markdown, then put
+#
+#     ```{r}
+#     library(epibyhand)
+#     mh_odds_ratio(epi_strata(c(15, 270, 12, 327), c(80, 167, 53, 147)))
+#     ```
+#
+# in a chunk and knit. To keep the console style in a document instead, set
+# options(epibyhand.knit = "console").
+#
+# to_markdown() returns the Markdown that documents display, if you want it
+# outside knitr.
+
+cat(to_markdown(d, verbose = 0))
+
+# YOUR OWN MEASURES
+# Typesetting looks a formula up by its exact plain-text form, so steps that
+# reuse a built-in formula get it for free. That is why likelihood_ratio()
+# from section 16 already typesets its sensitivity and specificity steps.
+#
+# For a formula of your own, pass latex = to derivation_step(), as section 16
+# now does for the likelihood ratio step itself.
+
+cat(to_latex(likelihood_ratio(screening), verbose = 1))
+
+# Without a latex argument, an unrecognised formula is still shown -- as plain
+# upright text, the same characters the console prints. Nothing breaks; it
+# just isn't typeset.
+
+
 # Function reference ----------------------------------------------------------
 
 # epi2x2(a, b, c, d)                Build a 2 x 2 table from counts or a matrix
@@ -987,11 +1060,17 @@ cat("  change   :", round(100 * (mh$crude - estimate(mh)) / estimate(mh), 1),
 # confint(x)                        Extract the interval (warns if given
 #                                   `level` -- see section 5)
 # derivation(), derivation_step()   Build your own measure
+# to_latex(x, standalone)           The derivation as LaTeX, for problem sets
+# to_markdown(x)                    The derivation as Markdown with typeset
+#                                   mathematics
 #
 # OPTIONS
 #   epibyhand.verbose   0 result only, 1 add formulas, 2 full working (default)
 #   epibyhand.digits    Significant digits, default 4
-#   Both can be overridden per call: print(d, verbose = 1, digits = 2)
+#   epibyhand.knit      In Quarto/R Markdown: "markdown" typesets (default),
+#                       "console" does not
+#   verbose and digits can be overridden per call:
+#   print(d, verbose = 1, digits = 2)
 #
 # ARGUMENTS COMMON TO THE MEASURES
 #   conf_level            all measures        Confidence level, default 0.95
