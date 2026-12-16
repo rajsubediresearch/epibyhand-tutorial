@@ -18,11 +18,11 @@
 
 # Setup -----------------------------------------------------------------------
 
-# This tutorial needs epibyhand 0.3.0 or later.
+# This tutorial needs epibyhand 0.4.0 or later.
 # install.packages() alone will not upgrade a version you already have, so
 # check first.
 
-needed <- "0.3.0"
+needed <- "0.4.0"
 
 if (!requireNamespace("epibyhand", quietly = TRUE) ||
     packageVersion("epibyhand") < needed) {
@@ -39,8 +39,8 @@ if (packageVersion("epibyhand") < needed) {
 library(epibyhand)
 packageVersion("epibyhand")
 
-# Everything the package exports. Eighteen functions; this script uses all of
-# them.
+# Everything the package exports. Twenty-six functions; this script uses all
+# of them.
 sort(getNamespaceExports("epibyhand"))
 
 
@@ -1035,11 +1035,292 @@ cat(to_latex(likelihood_ratio(screening), verbose = 1))
 # just isn't typeset.
 
 
+# 19. Person-time -------------------------------------------------------------
+
+# A risk needs everyone to be followed for the same length of time. In most
+# cohorts they are not: people join late, leave early, or die of something
+# else. The denominator then has to be the time each person was actually
+# observed, and the measure becomes a rate: cases per person-time.
+#
+# epi_persontime() holds that kind of data. It takes four numbers in the same
+# order as epi2x2() -- exposed first, then unexposed -- but the second and
+# fourth are person-time, not counts of people:
+#
+# |  | Cases | Person-time |
+# |---|---|---|
+# | Exposed | a | PT1 |
+# | Unexposed | c | PT0 |
+#
+# There is no "non-case" column. The denominator is time, not people.
+#
+# OUR SECOND DATASET
+#
+# In 1951 Doll and Hill asked British doctors about their smoking and then
+# followed them. Over the next ten years the men contributed person-years of
+# follow-up, and some died of coronary heart disease. Added over all ages:
+
+smk <- c("Smoker", "Non-smoker")
+
+doctors_crude <- epi_persontime(630, 142247, 101, 39220,
+                                exposure = smk, outcome = "Coronary death")
+doctors_crude
+
+# The print adds totals and the rate in each row: deaths per person-year. Those
+# are small numbers -- about 0.004 -- which is why every function from here on
+# reports rates per some multiple of person-time.
+#
+# INPUT VALIDATION
+#
+# Person-time must be positive, and cases must be whole numbers:
+
+try(epi_persontime(630, 0, 101, 39220))
+try(epi_persontime(630.5, 142247, 101, 39220))
+
+# And the functions built for counts of people refuse person-time, rather than
+# quietly computing a "risk" with person-years in the denominator:
+
+try(risk_ratio(doctors_crude))
+
+# STRATIFIED PERSON-TIME
+#
+# The doctors were not all the same age, and coronary death rises steeply with
+# age. epi_strata() accepts person-time tables just as it accepts 2 x 2 tables;
+# naming the arguments names the strata:
+
+cd <- "Coronary death"
+
+doctors <- epi_strata(
+  "35-44" = epi_persontime( 32, 52407,  2, 18790, exposure = smk, outcome = cd),
+  "45-54" = epi_persontime(104, 43248, 12, 10673, exposure = smk, outcome = cd),
+  "55-64" = epi_persontime(206, 28612, 28,  5710, exposure = smk, outcome = cd),
+  "65-74" = epi_persontime(186, 12663, 28,  2585, exposure = smk, outcome = cd),
+  "75-84" = epi_persontime(102,  5317, 31,  1462, exposure = smk, outcome = cd)
+)
+doctors
+
+# collapse_strata() adds cases to cases and person-time to person-time, and
+# recovers the crude table:
+
+collapse_strata(doctors)
+
+# Two rules keep the two kinds of data apart. Four bare numbers are always a 2
+# x 2 table of counts -- person-time strata must be built with
+# epi_persontime(), because guessing from the numbers could silently turn
+# person-years into people. And the kinds cannot be mixed:
+
+try(epi_strata(epi_persontime(32, 52407, 2, 18790), c(10, 20, 5, 40)))
+
+
+# 20. Rates, their ratio and their difference ---------------------------------
+
+# ONE RATE
+#
+# incidence_rate() divides cases by person-time. Given an epi_persontime, group
+# chooses the row:
+
+incidence_rate(doctors_crude)
+
+# Two things to notice.
+#
+# The multiplier. The rate is reported per 1,000 person-years because 4.43 is
+# easier to read than 0.00443. By default the package picks the smallest power
+# of ten that makes the rate at least 1; set it yourself with per. It only
+# changes the units, and step 1 says so.
+#
+# The interval is exact. It comes from the chi-squared distribution with
+# whole-number degrees of freedom (2 x cases, and 2 x cases + 2), which is why
+# it can be read from a printed table. For a large count it barely differs from
+# a normal approximation. For a small one it matters a great deal -- here are
+# the two coronary deaths among the youngest non-smokers:
+
+incidence_rate(doctors$tables[["35-44"]], group = "unexposed")
+
+# The interval runs from about 0.13 to 3.8 per 10,000 person-years: a factor of
+# thirty. That is honestly all two deaths can tell you.
+#
+# A single rate does not need a table at all -- cases and person-time will do,
+# with time_unit for the label:
+
+incidence_rate(3, 240, time_unit = "person-months", per = 100)
+
+# THE RATE RATIO
+
+rate_ratio(doctors_crude)
+
+# Compare the standard error with the risk ratio's in Part 2. Here it is
+# sqrt(1/a + 1/c) -- only the numbers of cases enter. Person-time is treated as
+# fixed, so all the sampling variation is in the counts.
+#
+# The multiplier appears in both rates and cancels from the ratio:
+
+options(epibyhand.verbose = 0)
+rate_ratio(doctors_crude, per = 1)
+rate_ratio(doctors_crude, per = 1e5)
+options(epibyhand.verbose = 2)
+
+# THE RATE DIFFERENCE
+
+rate_difference(doctors_crude, per = 1000)
+
+# Unlike the ratio, the difference has units -- 1.85 extra coronary deaths per
+# 1,000 person-years among smokers -- so per changes the number you report. Say
+# which per you used whenever you quote a rate difference.
+
+
+# 21. Pooling rate ratios -----------------------------------------------------
+
+# The crude rate ratio of 1.72 mixes age into smoking. mh_rate_ratio() pools
+# the age-specific rate ratios, showing the weights:
+
+mh_rate_ratio(doctors)
+
+# READ STEP 1 BEFORE STEP 3
+#
+# The adjusted rate ratio is 1.42, against a crude 1.72: part of the crude
+# excess was age, because the smokers were older on average. But look at the
+# stratum rate ratios in step 1:
+
+round(mh_rate_ratio(doctors)$stratum_estimates, 2)
+
+# They fall steadily with age, from 5.7 among men in their late thirties to 0.9
+# over 75. A single pooled number summarises that pattern poorly. It is still a
+# legitimate weighted average -- step 3 says what the weights are -- but the
+# honest report gives the stratum rate ratios alongside it.
+#
+# Part 13 tested whether odds ratios were homogeneous before pooling. The
+# package has no equivalent test for rate ratios, so this check is yours to do
+# by eye.
+
+
+# 22. Standardization ---------------------------------------------------------
+
+# Mantel-Haenszel pooling is one way to remove age. Standardization is the
+# other, and it comes in two forms. All three answer the same question on the
+# doctors' data; seeing them agree -- and seeing why their intervals do not --
+# is the point of this part.
+#
+# First, pull the strata into vectors:
+
+g <- function(f) vapply(doctors$tables, `[[`, numeric(1L), f)
+
+deaths_s <- g("a");  py_s <- g("pt1")    # smokers
+deaths_n <- g("c");  py_n <- g("pt0")    # non-smokers
+names(py_s) <- doctors$labels
+
+# DIRECT STANDARDIZATION
+#
+# Apply each group's own age-specific rates to one standard population's age
+# structure. Any standard will do; here it is the whole cohort's person-time.
+# Given two populations, direct_standardize() also reports the ratio of their
+# standardized rates, the comparative mortality figure (CMF):
+
+direct_standardize(
+  cases  = deaths_s, pt  = py_s,
+  cases2 = deaths_n, pt2 = py_n,
+  standard = py_s + py_n,
+  groups = smk, per = 1000
+)
+
+# Step 1 turns the standard into weights that sum to 1 -- every population
+# standardized to this standard gets the same weights, which is what makes the
+# two standardized rates comparable. The CMF is 1.42.
+#
+# You always supply the standard. The package ships none, because the choice of
+# standard is a choice the student should see being made. And it matters:
+
+options(epibyhand.verbose = 0)
+direct_standardize(deaths_s, py_s, cases2 = deaths_n, pt2 = py_n,
+                   standard = py_s + py_n)   # whole cohort
+direct_standardize(deaths_s, py_s, cases2 = deaths_n, pt2 = py_n,
+                   standard = py_n)          # non-smokers' structure
+options(epibyhand.verbose = 2)
+
+# INDIRECT STANDARDIZATION: THE SMR
+#
+# Run it the other way. Take the standard's age-specific rates -- here the
+# non-smokers' -- apply them to the smokers' own person-time, and count how
+# many deaths the smokers would have had at those rates. The standardized
+# mortality ratio is observed over expected:
+
+smr(cases = deaths_s, pt = py_s, standard_rates = deaths_n / py_n)
+
+# 630 deaths observed where about 444 were expected: SMR 1.42.
+#
+# THREE METHODS, ONE ANSWER, THREE INTERVALS
+
+three <- list(
+  MH  = mh_rate_ratio(doctors),
+  CMF = direct_standardize(deaths_s, py_s, cases2 = deaths_n, pt2 = py_n,
+                           standard = py_s + py_n),
+  SMR = smr(deaths_s, py_s, standard_rates = deaths_n / py_n)
+)
+
+round(t(sapply(three, function(d) {
+  c(estimate = estimate(d), lower = confint(d)[1], upper = confint(d)[2])
+})), 3)
+
+# The estimates agree because all three methods put most of their weight on the
+# middle age groups. The intervals do not: the SMR's is the narrowest, because
+# it treats the standard rates as known exactly. Here they come from a fairly
+# small group of non-smokers, so that is optimistic.
+#
+# THE USUAL SMR: NATIONAL RATES
+#
+# The SMR is at its best when the standard rates come from a population so
+# large that treating them as fixed is harmless -- national rates, typically
+# given per 100,000. Then rate_per says what units they are in, and the
+# standard's crude rate gives the indirectly adjusted rate:
+
+smr(cases = 40,
+    pt = c("40-49" = 12000, "50-59" = 8000, "60-69" = 3000),
+    standard_rates = c(150, 400, 1100), rate_per = 1e5,
+    standard_crude = 520)
+
+# Only the total of 40 deaths was needed: indirect standardization works when
+# the study population's own stratum counts are unknown, or too small to trust.
+# That is exactly when direct standardization fails.
+
+
+# 23. Years of potential life lost --------------------------------------------
+
+# Rates count deaths. Years of potential life lost weights each death by how
+# early it came: every death before an age limit contributes the years between
+# the age at death and the limit.
+
+ypll(c(2, 34, 58, 71, 80))
+
+# The death at 80 contributes nothing; the death at age 2 contributes 73 years.
+#
+# For deaths tabulated by age group, give the group midpoints and the number of
+# deaths in each. With a population, the YPLL rate follows:
+
+ypll(ages   = c(0.5, 10, 30, 50, 70, 85),
+     deaths = c(4, 2, 10, 25, 60, 90),
+     labels = c("<1", "1-19", "20-39", "40-59", "60-79", "80+"),
+     population = 50000)
+
+# Four infant deaths contribute as many years as sixty deaths at 60-79, and the
+# ninety deaths over 80 contribute none.
+#
+# The limit changes the answer, so always report it:
+
+options(epibyhand.verbose = 0)
+limits <- c(65, 70, 75, 80)
+sapply(limits, function(L) estimate(ypll(c(2, 34, 58, 71, 80), limit = L)))
+options(epibyhand.verbose = 2)
+
+# Choose age groups so the limit falls on a boundary. With the midpoint
+# convention, a group that straddles the limit is counted entirely on one side
+# of it.
+
+
 # Function reference ----------------------------------------------------------
 
 # epi2x2(a, b, c, d)                Build a 2 x 2 table from counts or a matrix
-# epi_strata(...)                   Build stratified tables from counts, a
-#                                   list, or a 2 x 2 x K array
+# epi_persontime(a, pt1, c, pt0)   Build a table of cases and person-time
+# epi_strata(...)                   Build stratified tables of counts (from
+#                                   counts, a list, or a 2 x 2 x K array) or
+#                                   of person-time
 # collapse_strata(x)                Add strata cell by cell to recover the
 #                                   crude table
 # risk_ratio(x)                     Risk ratio, log-scale interval
@@ -1054,6 +1335,18 @@ cat(to_latex(likelihood_ratio(screening), verbose = 1))
 #                                   default
 # predictive_value(x, which,        PPV or NPV by Bayes' theorem, at the
 #   prevalence)                     table's prevalence or a supplied one
+# incidence_rate(x, pt, group)      Cases per person-time, exact Poisson
+#                                   interval
+# rate_ratio(x)                     Incidence rate ratio, log-scale interval
+# rate_difference(x)                Incidence rate difference, Wald interval
+# mh_rate_ratio(x)                  Mantel-Haenszel rate ratio, Greenland-
+#                                   Robins interval
+# direct_standardize(cases, pt,     Directly standardized rate; CMF when two
+#   standard)                       populations are given
+# smr(cases, pt, standard_rates)    Standardized mortality ratio, exact
+#                                   interval
+# ypll(ages, deaths, limit)         Years of potential life lost, with the
+#                                   YPLL rate
 # check_work(x, value, step, tol)   Locate where a hand calculation diverged
 # steps_table(x)                    Derivation as a data frame
 # estimate(x)                       Extract the point estimate
@@ -1083,19 +1376,34 @@ cat(to_latex(likelihood_ratio(screening), verbose = 1))
 #                                             target prevalence
 #   step, tol             check_work          Target step and relative
 #                                             tolerance
+#   per                   rate functions,     Rates shown per this many units
+#                         direct_standardize, (person-time, or people for
+#                         ypll                ypll)
+#   time_unit             epi_persontime,     Name of the person-time unit
+#                         incidence_rate
+#   cases2, pt2, groups   direct_standardize  A second population: gives CMF
+#   rate_per,             smr                 Units of the standard rates;
+#     standard_crude                          crude rate for adjusted rate
+#   limit, population     ypll                Age limit (default 75);
+#                                             population for the YPLL rate
 
 
 # Where to go next ------------------------------------------------------------
 
 # Package documentation   help(package = "epibyhand")
-# The vignette            vignette("epibyhand")
+# The vignettes           vignette("epibyhand"), vignette("rates")
 # CRAN                    https://cran.r-project.org/package=epibyhand
 # Source and issues       https://github.com/rajsubediresearch/epibyhand
 #
-# REFERENCE
+# REFERENCES
 # The Whickham data are from Appleton, D. R., French, J. M. and Vanderpump,
 # M. P. J. (1996). Ignoring a covariate: an example of Simpson's paradox.
 # The American Statistician 50(4), 340-341.
+# The British doctors data are from Doll, R. and Hill, A. B. (1966).
+# Mortality of British doctors in relation to smoking: observations on
+# coronary thrombosis. National Cancer Institute Monograph 19, 205-268, as
+# tabulated in Breslow, N. E. and Day, N. E. (1987). Statistical Methods in
+# Cancer Research, Volume II. IARC Scientific Publications No. 82.
 
 citation("epibyhand")
 
