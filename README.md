@@ -8,6 +8,11 @@ R package — classical epidemiological measures that show their work.
 Click the badge to run the whole thing in your browser. No installation, no
 local R, nothing to configure beyond switching the Colab runtime to R.
 
+Prefer not to write code at all? The
+[epibyhand web app](https://rajsubediresearch.github.io/epibyhand-app/) does the
+same calculations with a point-and-click interface, and shows the R code for
+each result so you can move on to the tutorial when you are ready.
+
 ## What's here
 
 Two versions of the same material — pick whichever suits how you work.
